@@ -14,6 +14,8 @@ import type {
 
 const RAW_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || ''
 
+export const HAS_EXTERNAL_BACKEND = Boolean(RAW_BASE)
+
 export function resolveApiUrl(path: string): string {
   if (!RAW_BASE) return path
   return `${RAW_BASE}${path.startsWith('/') ? path : `/${path}`}`

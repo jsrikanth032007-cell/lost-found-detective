@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
-import { api, getAgentWebSocketUrl } from './api'
+import { api, getAgentWebSocketUrl, HAS_EXTERNAL_BACKEND } from './api'
 import { AgentTimeline } from './components/AgentTimeline'
 import { CaseBoard } from './components/CaseBoard'
 import { ClaimModal } from './components/ClaimModal'
@@ -73,9 +73,9 @@ export default function App() {
     let timer: number | null = null
     let closed = false
 
-    const isServerlessOrigin = window.location.hostname.endsWith('.vercel.app')
+    const isServerlessBackend = !HAS_EXTERNAL_BACKEND && window.location.hostname.endsWith('.vercel.app')
     const connect = () => {
-      if (closed || isServerlessOrigin) return
+      if (closed || isServerlessBackend) return
       ws = new WebSocket(getAgentWebSocketUrl())
       ws.onopen = () => setWsConnected(true)
       ws.onclose = () => {
