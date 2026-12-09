@@ -2,6 +2,10 @@
 
 **Lost & Found Detective** is a multi-agent AI campus platform that matches lost-item reports with found-item submissions using multimodal vision analysis, weighted 5-signal forensic scoring, privacy-preserving ownership verification, real-time WebSocket agent telemetry, and QR-verified safe handovers.
 
+- **Live App (Vercel Frontend):** https://hackathon-eta-rouge-34.vercel.app
+- **Live API & WebSocket (Render Backend):** https://lost-found-detective-7xxi.onrender.com
+- **GitHub Repository:** https://github.com/jsrikanth032007-cell/lost-found-detective
+
 ---
 
 ## Architecture
