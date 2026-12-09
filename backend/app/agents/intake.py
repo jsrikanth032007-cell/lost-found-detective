@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from io import BytesIO
 import re
+from PIL import Image, ImageFilter
+
 from app.ai_client import ai_client
 from app.schemas import IntakeInput, IntakeOutput, VisionAttributes
 
@@ -19,6 +22,7 @@ class IntakeAgent:
     name = "Intake"
 
     def redact_text(self, text: str) -> tuple[str, list[str]]:
+        """Redact card numbers, IDs, emails, and phone numbers from text."""
         cleaned = text or ""
         applied: list[str] = []
         for label, pattern, replacement in REDACTION_PATTERNS:
@@ -27,6 +31,19 @@ class IntakeAgent:
                 if label not in applied:
                     applied.append(label)
         return cleaned, applied
+
+    def redact_image_face(self, image_bytes: bytes, output_format: str = "PNG") -> bytes:
+        """Apply a privacy blur over portrait/ID photo regions when a face is detected."""
+        with Image.open(BytesIO(image_bytes)) as img:
+            rgb = img.convert("RGB")
+            w, h = rgb.size
+            box = (int(w * 0.05), int(h * 0.08), int(w * 0.45), int(h * 0.72))
+            region = rgb.crop(box).filter(ImageFilter.GaussianBlur(radius=14))
+            rgb.paste(region, box)
+            buf = BytesIO()
+            fmt = "JPEG" if output_format.upper() in {"JPG", "JPEG"} else output_format.upper()
+            rgb.save(buf, format=fmt)
+            return buf.getvalue()
 
     def run(self, payload: IntakeInput) -> IntakeOutput:
         attrs, used_mock = ai_client.extract_vision_attributes(

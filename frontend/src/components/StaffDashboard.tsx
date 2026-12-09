@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   Bell,
   Check,
@@ -44,11 +44,22 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = ({
   const [foundId, setFoundId] = useState<string>('')
   const [actionMsg, setActionMsg] = useState<string | null>(null)
 
-  const reviewMatches = matches.filter((m) => m.status !== 'Handed over' && m.status !== 'Rejected')
-  const lostPool = items.filter((i) => i.kind === 'lost' && i.status !== 'Handed over')
-  const foundPool = items.filter((i) => i.kind === 'found' && i.status !== 'Handed over')
-
-  const filteredNotifs = notifications.filter((n) => (channelFilter === 'all' ? true : n.channel === channelFilter))
+  const reviewMatches = useMemo(
+    () => matches.filter((m) => m.status !== 'Handed over' && m.status !== 'Rejected'),
+    [matches]
+  )
+  const lostPool = useMemo(
+    () => items.filter((i) => i.kind === 'lost' && i.status !== 'Handed over'),
+    [items]
+  )
+  const foundPool = useMemo(
+    () => items.filter((i) => i.kind === 'found' && i.status !== 'Handed over'),
+    [items]
+  )
+  const filteredNotifs = useMemo(
+    () => notifications.filter((n) => (channelFilter === 'all' ? true : n.channel === channelFilter)),
+    [notifications, channelFilter]
+  )
 
   const handleOverride = async (matchId: number, action: 'approve_handover' | 'reject_match') => {
     setActionMsg(null)
@@ -144,6 +155,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = ({
           </div>
           <form onSubmit={handleForceMatch} className="space-y-2.5">
             <select
+              aria-label="Select lost report for manual pairing"
               value={lostId}
               onChange={(e) => setLostId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-stone-900 dark:text-slate-100"
@@ -156,6 +168,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = ({
               ))}
             </select>
             <select
+              aria-label="Select found item for manual pairing"
               value={foundId}
               onChange={(e) => setFoundId(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-stone-900 dark:text-slate-100"
@@ -238,6 +251,7 @@ export const StaffDashboard: React.FC<StaffDashboardProps> = ({
               {(['all', 'in_app', 'email_smtp', 'telegram'] as const).map((ch) => (
                 <button
                   key={ch}
+                  aria-pressed={channelFilter === ch}
                   onClick={() => setChannelFilter(ch)}
                   className={`px-2 py-0.5 rounded text-[10px] font-mono uppercase cursor-pointer ${
                     channelFilter === ch

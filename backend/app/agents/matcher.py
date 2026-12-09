@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import math
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
-from app.ai_client import SYNONYM_MAP
+from app.ai_client import SYNONYM_MAP, tokenize
 from app.campus_graph import location_proximity_score
 from app.models import ItemReport
 from app.schemas import (
@@ -45,7 +44,7 @@ def cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
 def _expand_tokens(items: Iterable[str]) -> set[str]:
     tokens: set[str] = set()
     for item in items:
-        for tok in re.findall(r"[a-z0-9]{2,}", str(item).lower()):
+        for tok in tokenize(str(item)):
             tokens.add(tok)
             tokens.update(SYNONYM_MAP.get(tok, []))
     return tokens
@@ -182,13 +181,16 @@ class MatcherAgent:
         )
 
     def find_duplicates(self, source_item: ItemReport, same_pool: list[ItemReport]) -> list[dict]:
+        """Find top near-duplicate reports in the same pool for a given source item."""
         duplicates: list[dict] = []
         for other in same_pool:
             if other.id == source_item.id or other.status == "Handed over":
                 continue
+            cat_sim, _ = compute_category_score(source_item.category, other.category)
+            if cat_sim == 0.0:
+                continue
             emb_sim = cosine_similarity(source_item.embedding or [], other.embedding or [])
             attr_sim, _ = compute_attribute_similarity(source_item, other)
-            cat_sim, _ = compute_category_score(source_item.category, other.category)
             dup_score = round(0.5 * emb_sim + 0.3 * attr_sim + 0.2 * cat_sim, 4)
             if dup_score >= 0.72:
                 duplicates.append(
@@ -203,6 +205,36 @@ class MatcherAgent:
                 )
         duplicates.sort(key=lambda d: d["similarity"], reverse=True)
         return duplicates[:3]
+
+    def find_all_duplicates(self, pool: list[ItemReport]) -> list[dict]:
+        """Scan an entire pool in O(N*(N-1)/2) with category pruning to avoid duplicate pair work."""
+        active = [item for item in pool if item.status != "Handed over"]
+        duplicates: list[dict] = []
+        for i in range(len(active)):
+            item_a = active[i]
+            for j in range(i + 1, len(active)):
+                item_b = active[j]
+                cat_sim, _ = compute_category_score(item_a.category, item_b.category)
+                if cat_sim == 0.0:
+                    continue
+                emb_sim = cosine_similarity(item_a.embedding or [], item_b.embedding or [])
+                if emb_sim < 0.45:
+                    continue
+                attr_sim, _ = compute_attribute_similarity(item_a, item_b)
+                dup_score = round(0.5 * emb_sim + 0.3 * attr_sim + 0.2 * cat_sim, 4)
+                if dup_score >= 0.72:
+                    duplicates.append(
+                        {
+                            "source_id": item_a.id,
+                            "source_code": item_a.case_code,
+                            "duplicate_id": item_b.id,
+                            "duplicate_code": item_b.case_code,
+                            "title": item_b.title,
+                            "similarity": dup_score,
+                        }
+                    )
+        duplicates.sort(key=lambda d: d["similarity"], reverse=True)
+        return duplicates
 
     def run(
         self,

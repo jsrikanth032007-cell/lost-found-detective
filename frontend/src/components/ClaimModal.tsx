@@ -24,6 +24,14 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  useEffect(() => {
     let active = true
     const init = async () => {
       setLoading(true)
@@ -104,14 +112,19 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="claim-modal-title"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
+    >
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#fffdf8] dark:bg-slate-900 border border-amber-900/20 dark:border-slate-700 shadow-2xl p-5 space-y-4">
         <div className="flex items-start justify-between gap-3 border-b border-stone-200 dark:border-slate-800 pb-3">
           <div>
             <span className="font-mono text-[11px] font-bold uppercase text-amber-800 dark:text-amber-400">
               Verifier &amp; Handover Protocol • Match #{match.id}
             </span>
-            <h2 className="font-serif text-xl font-bold text-stone-900 dark:text-slate-100">
+            <h2 id="claim-modal-title" className="font-serif text-xl font-bold text-stone-900 dark:text-slate-100">
               {match.found_item.title}
             </h2>
           </div>
@@ -125,7 +138,10 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200">
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200"
+          >
             {error}
           </div>
         )}
@@ -221,7 +237,7 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
             {questions.map((q, idx) => (
               <div key={q.id} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-stone-800 dark:text-slate-200">
+                  <label htmlFor={`verify-q-${q.id}`} className="text-xs font-semibold text-stone-800 dark:text-slate-200">
                     Q{idx + 1}. {q.prompt}
                   </label>
                   <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-stone-200 dark:bg-slate-800 text-stone-700 dark:text-slate-300 uppercase shrink-0">
@@ -229,6 +245,7 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
                   </span>
                 </div>
                 <input
+                  id={`verify-q-${q.id}`}
                   required
                   value={answers[q.id] || ''}
                   onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}

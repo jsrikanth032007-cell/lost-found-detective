@@ -81,6 +81,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               onClick={onToggleDark}
               aria-label="Toggle theme"
+              aria-pressed={darkMode}
               className="p-2 rounded-lg border border-stone-300 dark:border-slate-700 bg-white/80 dark:bg-slate-900 text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-slate-800 transition cursor-pointer"
             >
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -88,12 +89,14 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        <nav className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <nav role="tablist" aria-label="Case Board sections" className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {tabs.map((tab) => {
             const active = activeTab === tab.id
             return (
               <button
                 key={tab.id}
+                role="tab"
+                aria-selected={active}
                 onClick={() => onSelectTab(tab.id)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition cursor-pointer ${
                   active

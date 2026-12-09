@@ -120,3 +120,4 @@ def test_handover_idor_protection_and_staff_key_guard(monkeypatch):
             json={"match_id": mid, "action": "approve_handover", "note": "test"},
         )
         assert auth_staff.status_code == 200
+

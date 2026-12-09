@@ -104,13 +104,20 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200">
+          <div
+            role="alert"
+            className="p-3 rounded-xl bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-xs text-red-800 dark:text-red-200"
+          >
             {error}
           </div>
         )}
 
         {successInfo && (
-          <div className="p-3 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2">
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3 rounded-xl bg-emerald-100/90 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2"
+          >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
               Filed <strong>{successInfo.item.case_code}</strong> ({successInfo.item.category}). Matcher evaluated
@@ -121,10 +128,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-title" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               Item Title *
             </label>
             <input
+              id="report-title"
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -138,10 +146,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           </div>
 
           <div className="sm:col-span-2">
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-description" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               Detailed Description &amp; Distinctive Marks *
             </label>
             <textarea
+              id="report-description"
               required
               rows={4}
               value={description}
@@ -152,10 +161,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           </div>
 
           <div>
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-zone" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               Campus Zone *
             </label>
             <select
+              id="report-zone"
               value={campusZone}
               onChange={(e) => setCampusZone(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-stone-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
@@ -169,10 +179,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           </div>
 
           <div>
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-time" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               {kind === 'lost' ? 'Approximate Time Lost' : 'Time Found'}
             </label>
             <input
+              id="report-time"
               type="datetime-local"
               value={eventTime}
               onChange={(e) => setEventTime(e.target.value)}
@@ -181,10 +192,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           </div>
 
           <div>
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-name" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               Your Name (Private until verified)
             </label>
             <input
+              id="report-name"
               value={reporterName}
               onChange={(e) => setReporterName(e.target.value)}
               placeholder="Alex Rivera"
@@ -193,10 +205,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           </div>
 
           <div>
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+            <label htmlFor="report-contact" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
               Email or Telegram (Private until verified)
             </label>
             <input
+              id="report-contact"
               value={reporterContact}
               onChange={(e) => setReporterContact(e.target.value)}
               placeholder="alex@campus.edu or @alex_r"
@@ -207,10 +220,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           {kind === 'found' && (
             <>
               <div>
-                <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+                <label htmlFor="secret-question" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
                   Finder Secret Question (Optional)
                 </label>
                 <input
+                  id="secret-question"
                   value={secretQuestion}
                   onChange={(e) => setSecretQuestion(e.target.value)}
                   placeholder="e.g., What wallpaper is on the lockscreen?"
@@ -218,10 +232,11 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
                 />
               </div>
               <div>
-                <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
+                <label htmlFor="secret-answer" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1">
                   Secret Answer
                 </label>
                 <input
+                  id="secret-answer"
                   value={secretAnswer}
                   onChange={(e) => setSecretAnswer(e.target.value)}
                   placeholder="e.g., Golden retriever puppy"
@@ -233,13 +248,14 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
 
           {/* Camera / Image Upload */}
           <div className="sm:col-span-2">
-            <label className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1.5">
+            <label htmlFor="evidence-photo" className="block text-xs font-mono font-bold uppercase text-stone-700 dark:text-slate-300 mb-1.5">
               Evidence Photo (Camera or Upload)
             </label>
-            <label className="flex flex-col sm:flex-row items-center justify-center gap-3 p-4 rounded-xl border-2 border-dashed border-amber-700/35 dark:border-slate-700 bg-amber-50/40 dark:bg-slate-950/60 hover:bg-amber-50 dark:hover:bg-slate-800/60 cursor-pointer transition">
+            <label htmlFor="evidence-photo" className="flex flex-col sm:flex-row items-center justify-center gap-3 p-4 rounded-xl border-2 border-dashed border-amber-700/35 dark:border-slate-700 bg-amber-50/40 dark:bg-slate-950/60 hover:bg-amber-50 dark:hover:bg-slate-800/60 cursor-pointer transition">
               <input
+                id="evidence-photo"
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 capture="environment"
                 className="hidden"
                 onChange={(e) => handlePhotoChange(e.target.files?.[0] || null)}
@@ -284,7 +300,12 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           Click a zone pin to select it. Matcher computes shortest-path campus hop distance.
         </p>
 
-        <svg viewBox="0 0 100 100" className="w-full h-56 rounded-xl bg-amber-50/70 dark:bg-slate-950 border border-stone-200 dark:border-slate-800">
+        <svg
+          role="img"
+          aria-label="Interactive Campus Zone Graph"
+          viewBox="0 0 100 100"
+          className="w-full h-56 rounded-xl bg-amber-50/70 dark:bg-slate-950 border border-stone-200 dark:border-slate-800"
+        >
           {zones.map((z) =>
             z.neighbors.map((nId) => {
               const target = zones.find((t) => t.id === nId)
@@ -307,7 +328,21 @@ export const ReportForm: React.FC<ReportFormProps> = ({ kind, zones, onSubmitted
           {zones.map((z) => {
             const selected = z.id === campusZone
             return (
-              <g key={z.id} onClick={() => setCampusZone(z.id)} className="cursor-pointer">
+              <g
+                key={z.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`Select ${z.name}`}
+                aria-pressed={selected}
+                onClick={() => setCampusZone(z.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    setCampusZone(z.id)
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
+              >
                 <circle
                   cx={z.x}
                   cy={z.y}

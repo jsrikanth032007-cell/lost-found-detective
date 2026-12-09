@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { api, getAgentWebSocketUrl, HAS_EXTERNAL_BACKEND } from './api'
 import { AgentTimeline } from './components/AgentTimeline'
 import { CaseBoard } from './components/CaseBoard'
-import { ClaimModal } from './components/ClaimModal'
 import { Header, type ActiveTab } from './components/Header'
 import { ReportForm } from './components/ReportForm'
-import { StaffDashboard } from './components/StaffDashboard'
+
+const ClaimModal = lazy(() => import('./components/ClaimModal').then((m) => ({ default: m.ClaimModal })))
+const StaffDashboard = lazy(() =>
+  import('./components/StaffDashboard').then((m) => ({ default: m.StaffDashboard }))
+)
 import type {
   AgentTraceEvent,
   AuditLogItem,
@@ -67,7 +70,10 @@ export default function App() {
     loadAll()
   }, [loadAll])
 
-  // WebSocket live agent stream
+  const wsConnectedRef = useRef(false)
+  wsConnectedRef.current = wsConnected
+
+  // WebSocket live agent stream (with polling fallback only when WS is inactive)
   useEffect(() => {
     let ws: WebSocket | null = null
     let timer: number | null = null
@@ -99,7 +105,7 @@ export default function App() {
     connect()
 
     const pollTimer = window.setInterval(() => {
-      if (!closed) {
+      if (!closed && !wsConnectedRef.current) {
         api.getTraces().then(setTraces).catch(() => {})
       }
     }, 5000)
@@ -129,6 +135,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen corkboard-bg text-stone-900 dark:text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-stone-900 focus:text-amber-100 focus:text-xs focus:font-bold"
+      >
+        Skip to main content
+      </a>
+
       <Header
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -142,9 +155,13 @@ export default function App() {
         escalatedCount={stats?.escalated_count || 0}
       />
 
-      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5">
+      <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto px-3 sm:px-6 py-5 space-y-5 focus:outline-none">
         {banner && (
-          <div className="pin-card rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-400 dark:border-amber-700 px-4 py-2.5 text-xs sm:text-sm font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-3">
+          <div
+            role="status"
+            aria-live="polite"
+            className="pin-card rounded-xl bg-amber-100 dark:bg-amber-950/70 border border-amber-400 dark:border-amber-700 px-4 py-2.5 text-xs sm:text-sm font-medium text-amber-950 dark:text-amber-100 flex items-center justify-between gap-3"
+          >
             <span>{banner}</span>
             <button
               onClick={() => setBanner(null)}
@@ -186,15 +203,23 @@ export default function App() {
             )}
 
             {activeTab === 'staff' && (
-              <StaffDashboard
-                stats={stats}
-                duplicates={duplicates}
-                matches={matches}
-                items={items}
-                notifications={notifications}
-                auditLogs={auditLogs}
-                onRefresh={loadAll}
-              />
+              <Suspense
+                fallback={
+                  <div className="pin-card rounded-2xl bg-[#fffdf8] dark:bg-slate-900 p-8 text-center text-xs font-mono">
+                    Loading Staff Ops...
+                  </div>
+                }
+              >
+                <StaffDashboard
+                  stats={stats}
+                  duplicates={duplicates}
+                  matches={matches}
+                  items={items}
+                  notifications={notifications}
+                  auditLogs={auditLogs}
+                  onRefresh={loadAll}
+                />
+              </Suspense>
             )}
           </div>
 
@@ -205,11 +230,13 @@ export default function App() {
       </main>
 
       {selectedMatch && (
-        <ClaimModal
-          match={selectedMatch}
-          onClose={() => setSelectedMatch(null)}
-          onUpdated={loadAll}
-        />
+        <Suspense fallback={null}>
+          <ClaimModal
+            match={selectedMatch}
+            onClose={() => setSelectedMatch(null)}
+            onUpdated={loadAll}
+          />
+        </Suspense>
       )}
     </div>
   )

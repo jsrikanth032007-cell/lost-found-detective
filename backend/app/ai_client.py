@@ -71,6 +71,14 @@ SYNONYM_MAP: dict[str, list[str]] = {
 }
 
 
+TOKEN_RE = re.compile(r"[a-z0-9]{2,}")
+
+
+def tokenize(text: str) -> list[str]:
+    """Extract lowercase alphanumeric tokens of length >= 2."""
+    return TOKEN_RE.findall((text or "").lower())
+
+
 class AIClient:
     """Wrapper over Google GenAI SDK with deterministic mock fallback."""
 
@@ -86,6 +94,23 @@ class AIClient:
     def is_live(self) -> bool:
         return self._client is not None
 
+    def _call_gemini_json(self, contents: Any, temperature: float = 0.1) -> Any | None:
+        """Invoke Gemini and parse strict JSON output, returning None on fallback."""
+        if self._client is None or genai_types is None:
+            return None
+        try:
+            response = self._client.models.generate_content(
+                model=settings.gemini_vision_model,
+                contents=contents,
+                config=genai_types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    temperature=temperature,
+                ),
+            )
+            return json.loads(response.text or "{}")
+        except Exception:
+            return None
+
     def extract_vision_attributes(
         self,
         title: str,
@@ -98,30 +123,22 @@ class AIClient:
         Returns (VisionAttributes, used_mock_ai).
         """
         if self._client is not None and genai_types is not None:
-            try:
-                prompt = (
-                    "You are the Intake Agent for a campus Lost & Found Detective system. "
-                    "Analyze the item title, description, and optional image. Return STRICT JSON only with keys: "
-                    "category (one of id_card, wallet, phone, earbuds, book, keys, bag, other), "
-                    "brand (string), colours (list of strings), distinctive_marks (list of strings), "
-                    "visible_text (string OCR of printed/engraved text), condition (string), "
-                    "private_details (list of 2-4 specific hidden details useful for verifying ownership that should NOT be made public), "
-                    "contains_face (boolean).\n\n"
-                    f"Title: {title}\nDescription: {description}"
-                )
-                parts: list[Any] = [prompt]
-                if image_bytes and mime_type and mime_type.startswith("image/") and "svg" not in mime_type:
-                    parts.append(genai_types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+            prompt = (
+                "You are the Intake Agent for a campus Lost & Found Detective system. "
+                "Analyze the item title, description, and optional image. Return STRICT JSON only with keys: "
+                "category (one of id_card, wallet, phone, earbuds, watch, book, keys, bag, other), "
+                "brand (string), colours (list of strings), distinctive_marks (list of strings), "
+                "visible_text (string OCR of printed/engraved text), condition (string), "
+                "private_details (list of 2-4 specific hidden details useful for verifying ownership that should NOT be made public), "
+                "contains_face (boolean).\n\n"
+                f"Title: {title}\nDescription: {description}"
+            )
+            parts: list[Any] = [prompt]
+            if image_bytes and mime_type and mime_type.startswith("image/") and "svg" not in mime_type:
+                parts.append(genai_types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
 
-                response = self._client.models.generate_content(
-                    model=settings.gemini_vision_model,
-                    contents=parts,
-                    config=genai_types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.1,
-                    ),
-                )
-                data = json.loads(response.text or "{}")
+            data = self._call_gemini_json(parts, temperature=0.1)
+            if isinstance(data, dict):
                 attrs = VisionAttributes(
                     category=str(data.get("category", "other")).lower(),
                     brand=str(data.get("brand", "Unknown")),
@@ -133,8 +150,6 @@ class AIClient:
                     contains_face=bool(data.get("contains_face", False)),
                 )
                 return attrs, False
-            except Exception:
-                pass
 
         return self._mock_extract_attributes(title, description), True
 
@@ -241,7 +256,7 @@ class AIClient:
         return [round(v / norm, 6) for v in vec]
 
     def _mock_embed(self, text: str, dims: int = 128) -> list[float]:
-        tokens = re.findall(r"[a-z0-9]{2,}", text.lower())
+        tokens = tokenize(text)
         expanded: list[tuple[str, float]] = []
         for tok in tokens:
             expanded.append((tok, 1.0))
@@ -278,29 +293,21 @@ class AIClient:
         """Generate 3 ownership verification questions + finder's secret question."""
         questions: list[VerificationQuestion] = []
 
-        if self._client is not None and genai_types is not None:
-            try:
-                prompt = (
-                    "You are the Verifier Agent for a campus Lost & Found system. "
-                    "Generate exactly 3 short ownership verification questions that ONLY the true owner can answer "
-                    "based on the hidden/private details below. Never copy exact answers into the question text. "
-                    "Return STRICT JSON list of 3 objects with keys: 'prompt' and 'expected_answer'.\n\n"
-                    f"Item: {item_title} ({category})\n"
-                    f"Brand: {found_brand}, Colours: {found_colours}\n"
-                    f"Marks: {found_marks}\n"
-                    f"OCR/Text: {found_visible_text}\n"
-                    f"Found Private Details: {found_private_details}\n"
-                    f"Lost Private Details: {lost_private_details}\n"
-                )
-                response = self._client.models.generate_content(
-                    model=settings.gemini_vision_model,
-                    contents=prompt,
-                    config=genai_types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.2,
-                    ),
-                )
-                items = json.loads(response.text or "[]")
+        if self._client is not None:
+            prompt = (
+                "You are the Verifier Agent for a campus Lost & Found system. "
+                "Generate exactly 3 short ownership verification questions that ONLY the true owner can answer "
+                "based on the hidden/private details below. Never copy exact answers into the question text. "
+                "Return STRICT JSON list of 3 objects with keys: 'prompt' and 'expected_answer'.\n\n"
+                f"Item: {item_title} ({category})\n"
+                f"Brand: {found_brand}, Colours: {found_colours}\n"
+                f"Marks: {found_marks}\n"
+                f"OCR/Text: {found_visible_text}\n"
+                f"Found Private Details: {found_private_details}\n"
+                f"Lost Private Details: {lost_private_details}\n"
+            )
+            items = self._call_gemini_json(prompt, temperature=0.2)
+            if isinstance(items, list):
                 for idx, q in enumerate(items[:3]):
                     questions.append(
                         VerificationQuestion(
@@ -310,8 +317,6 @@ class AIClient:
                             source="ai_vision",
                         )
                     )
-            except Exception:
-                questions = []
 
         if len(questions) < 3:
             questions = self._mock_generate_questions(
@@ -398,8 +403,8 @@ class AIClient:
 
         fuzzy = SequenceMatcher(None, clean_user.lower(), clean_expected.lower()).ratio()
 
-        user_tokens = set(re.findall(r"[a-z0-9]{2,}", clean_user.lower()))
-        exp_tokens = set(re.findall(r"[a-z0-9]{2,}", clean_expected.lower()))
+        user_tokens = set(tokenize(clean_user))
+        exp_tokens = set(tokenize(clean_expected))
         stop = {"the", "and", "with", "for", "from", "has", "have", "that", "this", "inside", "distinctive", "mark"}
         user_sig = {t for t in user_tokens if t not in stop}
         exp_sig = {t for t in exp_tokens if t not in stop}
@@ -425,32 +430,22 @@ class AIClient:
 
         heuristic_score = round(min(1.0, 0.35 * fuzzy + 0.40 * token_overlap + 0.25 * emb_cos), 4)
 
-        if self._client is not None and genai_types is not None:
-            try:
-                prompt = (
-                    "You are grading a Lost & Found ownership verification answer. "
-                    "Compare the claimant's answer against the expected secret detail semantically (allowing paraphrases or partial matches if clearly right). "
-                    "Return STRICT JSON: {\"score\": float between 0 and 1, \"passed\": boolean, \"reason\": short string}.\n\n"
-                    f"Question: {question_prompt}\n"
-                    f"Expected Detail: {clean_expected}\n"
-                    f"Claimant Answer: {clean_user}"
-                )
-                resp = self._client.models.generate_content(
-                    model=settings.gemini_vision_model,
-                    contents=prompt,
-                    config=genai_types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        temperature=0.0,
-                    ),
-                )
-                data = json.loads(resp.text or "{}")
+        if self._client is not None:
+            prompt = (
+                "You are grading a Lost & Found ownership verification answer. "
+                "Compare the claimant's answer against the expected secret detail semantically (allowing paraphrases or partial matches if clearly right). "
+                "Return STRICT JSON: {\"score\": float between 0 and 1, \"passed\": boolean, \"reason\": short string}.\n\n"
+                f"Question: {question_prompt}\n"
+                f"Expected Detail: {clean_expected}\n"
+                f"Claimant Answer: {clean_user}"
+            )
+            data = self._call_gemini_json(prompt, temperature=0.0)
+            if isinstance(data, dict):
                 ai_score = float(data.get("score", heuristic_score))
                 blended = round(max(heuristic_score, (ai_score * 0.7 + heuristic_score * 0.3)), 4)
                 passed = bool(data.get("passed", blended >= 0.52))
                 reason = str(data.get("reason", "Evaluated by Gemini semantic verifier."))
                 return blended, passed, reason
-            except Exception:
-                pass
 
         # In mock mode, if user gave an accurate substring or strong semantic token overlap, boost appropriately
         if clean_user.lower() in clean_expected.lower() and len(clean_user) >= 3:

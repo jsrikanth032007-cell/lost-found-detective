@@ -66,16 +66,14 @@ def get_staff_stats(db: Session = Depends(get_db)):
 @router.get("/staff/duplicates")
 def get_duplicates(db: Session = Depends(get_db)):
     results: list[dict] = []
-    seen_pairs: set[tuple[int, int]] = set()
     for kind in ["lost", "found"]:
-        pool = db.query(ItemReport).filter(ItemReport.kind == kind).all()
-        for item in pool:
-            dups = matcher_agent.find_duplicates(item, pool)
-            for d in dups:
-                pair = tuple(sorted((d["source_id"], d["duplicate_id"])))
-                if pair not in seen_pairs:
-                    seen_pairs.add(pair)
-                    results.append({**d, "kind": kind})
+        pool = (
+            db.query(ItemReport)
+            .filter(ItemReport.kind == kind, ItemReport.status != "Handed over")
+            .all()
+        )
+        for dup in matcher_agent.find_all_duplicates(pool):
+            results.append({**dup, "kind": kind})
     results.sort(key=lambda x: x["similarity"], reverse=True)
     return results
 

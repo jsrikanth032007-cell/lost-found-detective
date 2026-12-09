@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hmac
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.agents.notifier import mask_contact
 from app.agents.orchestrator import orchestrator
@@ -10,7 +10,7 @@ from app.agents.verifier import verifier_agent
 from app.config import settings
 from app.database import get_db
 from app.models import HandoverRecord, ItemReport, MatchCandidate, VerificationSession
-from app.routers.helpers import compute_claim_token, match_to_public
+from app.routers.helpers import compute_claim_token, match_to_public, matches_to_public
 from app.schemas import (
     HandoverConfirmOut,
     HandoverOutput,
@@ -29,10 +29,11 @@ router = APIRouter(prefix="/api/matches", tags=["matches"])
 def list_matches(db: Session = Depends(get_db)):
     matches = (
         db.query(MatchCandidate)
+        .options(joinedload(MatchCandidate.lost_item), joinedload(MatchCandidate.found_item))
         .order_by(MatchCandidate.score.desc(), MatchCandidate.created_at.desc())
         .all()
     )
-    return [match_to_public(db, m) for m in matches]
+    return matches_to_public(db, matches)
 
 
 @router.get("/{match_id}", response_model=MatchPublicOut)

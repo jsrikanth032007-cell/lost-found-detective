@@ -47,14 +47,19 @@ def item_to_public(item: ItemReport) -> ItemPublicOut:
     )
 
 
-def match_to_public(db: Session, match: MatchCandidate) -> MatchPublicOut:
-    v_session = db.query(VerificationSession).filter(VerificationSession.match_id == match.id).first()
-    handover = db.query(HandoverRecord).filter(HandoverRecord.match_id == match.id).first()
-
+def _build_match_public(
+    match: MatchCandidate,
+    v_session: VerificationSession | None,
+    handover: HandoverRecord | None,
+    lost_item: ItemReport | None = None,
+    found_item: ItemReport | None = None,
+) -> MatchPublicOut:
+    lost_obj = lost_item or match.lost_item
+    found_obj = found_item or match.found_item
     return MatchPublicOut(
         id=match.id,
-        lost_item=item_to_public(match.lost_item),
-        found_item=item_to_public(match.found_item),
+        lost_item=item_to_public(lost_obj),
+        found_item=item_to_public(found_obj),
         score=match.score,
         confidence=match.confidence,
         signal_breakdown=SignalBreakdown(**(match.signal_breakdown or {})),
@@ -72,4 +77,40 @@ def match_to_public(db: Session, match: MatchCandidate) -> MatchPublicOut:
         safe_meeting_point=handover.safe_meeting_point if handover else None,
         created_at=match.created_at,
     )
+
+
+def match_to_public(db: Session, match: MatchCandidate) -> MatchPublicOut:
+    v_session = db.query(VerificationSession).filter(VerificationSession.match_id == match.id).first()
+    handover = db.query(HandoverRecord).filter(HandoverRecord.match_id == match.id).first()
+    return _build_match_public(match, v_session, handover)
+
+
+def matches_to_public(db: Session, matches: list[MatchCandidate]) -> list[MatchPublicOut]:
+    """Batch-serialize matches with constant O(1) IN-queries instead of O(N) per-match queries."""
+    if not matches:
+        return []
+    match_ids = [m.id for m in matches]
+    item_ids = list({m.lost_item_id for m in matches} | {m.found_item_id for m in matches})
+    items_by_id = {
+        it.id: it
+        for it in db.query(ItemReport).filter(ItemReport.id.in_(item_ids)).all()
+    }
+    sessions = {
+        s.match_id: s
+        for s in db.query(VerificationSession).filter(VerificationSession.match_id.in_(match_ids)).all()
+    }
+    handovers = {
+        h.match_id: h
+        for h in db.query(HandoverRecord).filter(HandoverRecord.match_id.in_(match_ids)).all()
+    }
+    return [
+        _build_match_public(
+            m,
+            sessions.get(m.id),
+            handovers.get(m.id),
+            lost_item=items_by_id.get(m.lost_item_id),
+            found_item=items_by_id.get(m.found_item_id),
+        )
+        for m in matches
+    ]
 

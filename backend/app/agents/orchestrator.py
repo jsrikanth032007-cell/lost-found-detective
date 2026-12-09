@@ -80,27 +80,17 @@ class Orchestrator:
                     await asyncio.sleep(0.15 * (attempt + 1))
         raise last_exc  # type: ignore[misc]
 
-    async def process_new_report(
+    async def _persist_item(
         self,
         db: Session,
         item_payload: IntakeInput,
+        intake_out: IntakeOutput,
         case_code: str,
         image_url: str | None,
         reporter_name: str,
         reporter_contact: str,
-    ) -> tuple[ItemReport, list[MatchCandidate], str]:
-        run_id = f"run-{uuid.uuid4().hex[:8]}"
-
-        await self._emit(
-            db,
-            run_id,
-            "Orchestrator",
-            "INTAKE_STARTED",
-            f"Starting intake & triage for {item_payload.kind.upper()} report '{item_payload.title}' ({case_code}).",
-        )
-
-        # 1. Intake Agent
-        intake_out: IntakeOutput = await self._run_with_retry(lambda: intake_agent.run(item_payload))
+    ) -> ItemReport:
+        """Persist redacted item attributes and record intake audit log."""
         item = ItemReport(
             case_code=case_code,
             kind=item_payload.kind,
@@ -127,7 +117,6 @@ class Orchestrator:
         )
         db.add(item)
         db.flush()
-
         db.add(
             AuditLog(
                 actor="intake_agent",
@@ -141,6 +130,91 @@ class Orchestrator:
                     "redactions": item.redactions,
                 },
             )
+        )
+        return item
+
+    async def _activate_match_pipeline(
+        self,
+        db: Session,
+        run_id: str,
+        source_item: ItemReport,
+        match_row: MatchCandidate,
+        lost_obj: ItemReport,
+        found_obj: ItemReport,
+    ) -> None:
+        """Prepare verification questions and dispatch notifications for a viable match."""
+        if lost_obj.status == "Reported":
+            lost_obj.status = "Matched"
+        if found_obj.status == "Reported":
+            found_obj.status = "Matched"
+
+        q_out = verifier_agent.generate_questions(match_row, lost_obj, found_obj)
+        db.add(
+            VerificationSession(
+                match_id=match_row.id,
+                questions=[q.model_dump() for q in q_out.questions],
+                attempts_used=0,
+                max_attempts=settings.max_verification_attempts,
+                status="Active",
+            )
+        )
+        db.flush()
+
+        await self._emit(
+            db,
+            run_id,
+            "Verifier",
+            "QUESTIONS_PREPARED",
+            f"Prepared {len(q_out.questions)} ownership questions for Match #{match_row.id} "
+            f"({int(match_row.score * 100)}% {match_row.confidence} confidence).",
+            item_id=source_item.id,
+            match_id=match_row.id,
+        )
+
+        dispatches = notifier_agent.build_dispatches("match_found", match_row, lost_obj, found_obj)
+        notifier_agent.persist_dispatches(db, match_row.id, dispatches)
+        await self._emit(
+            db,
+            run_id,
+            "Notifier",
+            "NOTIFICATIONS_SENT",
+            f"Dispatched {len(dispatches)} privacy-safe alerts (In-App, SMTP Mock, Telegram) for Match #{match_row.id}.",
+            item_id=source_item.id,
+            match_id=match_row.id,
+        )
+
+    async def process_new_report(
+        self,
+        db: Session,
+        item_payload: IntakeInput,
+        case_code: str,
+        image_url: str | None,
+        reporter_name: str,
+        reporter_contact: str,
+        image_writer: Callable[[bytes | None], str | None] | None = None,
+    ) -> tuple[ItemReport, list[MatchCandidate], str]:
+        """Run Intake -> Matcher -> Verifier prep -> Notifier state machine for a new report."""
+        run_id = f"run-{uuid.uuid4().hex[:8]}"
+
+        await self._emit(
+            db,
+            run_id,
+            "Orchestrator",
+            "INTAKE_STARTED",
+            f"Starting intake & triage for {item_payload.kind.upper()} report '{item_payload.title}' ({case_code}).",
+        )
+
+        intake_out: IntakeOutput = await self._run_with_retry(lambda: intake_agent.run(item_payload))
+        final_image_url = image_url
+        if intake_out.attributes.contains_face and item_payload.image_bytes and image_writer:
+            try:
+                redacted_bytes = intake_agent.redact_image_face(item_payload.image_bytes)
+                final_image_url = image_writer(redacted_bytes)
+            except Exception:
+                pass
+
+        item = await self._persist_item(
+            db, item_payload, intake_out, case_code, final_image_url, reporter_name, reporter_contact
         )
 
         mode_label = "Mock Vision" if intake_out.used_mock_ai else "Gemini Vision"
@@ -160,7 +234,6 @@ class Orchestrator:
             },
         )
 
-        # 2. Matcher Agent
         await self._emit(
             db,
             run_id,
@@ -171,13 +244,22 @@ class Orchestrator:
         )
 
         opposite_kind = "found" if item.kind == "lost" else "lost"
-        opposite_pool = db.query(ItemReport).filter(ItemReport.kind == opposite_kind).all()
-        same_pool = db.query(ItemReport).filter(ItemReport.kind == item.kind).all()
+        opposite_pool = (
+            db.query(ItemReport)
+            .filter(ItemReport.kind == opposite_kind, ItemReport.status != "Handed over")
+            .all()
+        )
+        same_pool = (
+            db.query(ItemReport)
+            .filter(ItemReport.kind == item.kind, ItemReport.status != "Handed over")
+            .all()
+        )
 
         matcher_out = await self._run_with_retry(
             lambda: matcher_agent.run(item, opposite_pool=opposite_pool, same_pool=same_pool, top_k=3)
         )
 
+        item_map = {item.id: item, **{cand.id: cand for cand in opposite_pool}}
         created_matches: list[MatchCandidate] = []
         for mr in matcher_out.top_matches:
             if mr.score < 0.45:
@@ -209,49 +291,10 @@ class Orchestrator:
             created_matches.append(match_row)
 
             if is_viable:
-                lost_obj = db.get(ItemReport, mr.lost_item_id)
-                found_obj = db.get(ItemReport, mr.found_item_id)
-                if lost_obj and lost_obj.status == "Reported":
-                    lost_obj.status = "Matched"
-                if found_obj and found_obj.status == "Reported":
-                    found_obj.status = "Matched"
-
-                # 3. Pre-generate verification questions for matches above threshold
+                lost_obj = item_map.get(mr.lost_item_id)
+                found_obj = item_map.get(mr.found_item_id)
                 if lost_obj and found_obj:
-                    q_out = verifier_agent.generate_questions(match_row, lost_obj, found_obj)
-                    v_session = VerificationSession(
-                        match_id=match_row.id,
-                        questions=[q.model_dump() for q in q_out.questions],
-                        attempts_used=0,
-                        max_attempts=settings.max_verification_attempts,
-                        status="Active",
-                    )
-                    db.add(v_session)
-                    db.flush()
-
-                    await self._emit(
-                        db,
-                        run_id,
-                        "Verifier",
-                        "QUESTIONS_PREPARED",
-                        f"Prepared {len(q_out.questions)} ownership questions for Match #{match_row.id} "
-                        f"({int(mr.score * 100)}% {mr.confidence} confidence).",
-                        item_id=item.id,
-                        match_id=match_row.id,
-                    )
-
-                    # 4. Notifier Agent
-                    dispatches = notifier_agent.build_dispatches("match_found", match_row, lost_obj, found_obj)
-                    notifier_agent.persist_dispatches(db, match_row.id, dispatches)
-                    await self._emit(
-                        db,
-                        run_id,
-                        "Notifier",
-                        "NOTIFICATIONS_SENT",
-                        f"Dispatched {len(dispatches)} privacy-safe alerts (In-App, SMTP Mock, Telegram) for Match #{match_row.id}.",
-                        item_id=item.id,
-                        match_id=match_row.id,
-                    )
+                    await self._activate_match_pipeline(db, run_id, item, match_row, lost_obj, found_obj)
 
         top_score_pct = int(round(created_matches[0].score * 100)) if created_matches else 0
         await self._emit(

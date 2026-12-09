@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { resolveMediaUrl } from '../api'
 import {
   CheckCircle,
@@ -46,13 +46,20 @@ export const CaseBoard: React.FC<CaseBoardProps> = ({ matches, items, onOpenClai
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [poolFilter, setPoolFilter] = useState<'all' | 'lost' | 'found'>('all')
 
-  const visibleMatches = matches.filter((m) => {
-    if (m.status === 'Rejected') return false
-    if (filterStatus === 'all') return true
-    return m.status === filterStatus
-  })
+  const visibleMatches = useMemo(
+    () =>
+      matches.filter((m) => {
+        if (m.status === 'Rejected') return false
+        if (filterStatus === 'all') return true
+        return m.status === filterStatus
+      }),
+    [matches, filterStatus]
+  )
 
-  const filteredItems = items.filter((i) => (poolFilter === 'all' ? true : i.kind === poolFilter))
+  const filteredItems = useMemo(
+    () => items.filter((i) => (poolFilter === 'all' ? true : i.kind === poolFilter)),
+    [items, poolFilter]
+  )
 
   return (
     <div className="space-y-8">
@@ -71,6 +78,7 @@ export const CaseBoard: React.FC<CaseBoardProps> = ({ matches, items, onOpenClai
             {['all', 'Verification Ready', 'Verified', 'Handed over', 'Escalated'].map((st) => (
               <button
                 key={st}
+                aria-pressed={filterStatus === st}
                 onClick={() => setFilterStatus(st)}
                 className={`px-2.5 py-1 rounded-full text-xs font-mono transition cursor-pointer ${
                   filterStatus === st
@@ -227,7 +235,14 @@ export const CaseBoard: React.FC<CaseBoardProps> = ({ matches, items, onOpenClai
                               </span>
                               <span className="font-mono font-bold text-stone-900 dark:text-slate-100">{val}%</span>
                             </div>
-                            <div className="h-2 rounded-full bg-stone-200 dark:bg-slate-700 overflow-hidden">
+                            <div
+                              role="progressbar"
+                              aria-label={`${sig.label} confidence score`}
+                              aria-valuenow={val}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              className="h-2 rounded-full bg-stone-200 dark:bg-slate-700 overflow-hidden"
+                            >
                               <div className={`h-full rounded-full ${sig.color}`} style={{ width: `${val}%` }} />
                             </div>
                           </div>
@@ -260,6 +275,7 @@ export const CaseBoard: React.FC<CaseBoardProps> = ({ matches, items, onOpenClai
             {(['all', 'lost', 'found'] as const).map((k) => (
               <button
                 key={k}
+                aria-pressed={poolFilter === k}
                 onClick={() => setPoolFilter(k)}
                 className={`px-3 py-1 rounded-lg text-xs font-mono uppercase cursor-pointer ${
                   poolFilter === k

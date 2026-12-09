@@ -48,7 +48,7 @@ export const AgentTimeline: React.FC<AgentTimelineProps> = ({ events }) => {
         </span>
       </div>
 
-      <div className="overflow-y-auto space-y-2.5 pr-1 flex-1">
+      <div aria-live="polite" className="overflow-y-auto space-y-2.5 pr-1 flex-1">
         {events.length === 0 ? (
           <p className="text-xs font-mono text-stone-500 dark:text-slate-400 py-6 text-center">
             Waiting for multi-agent pipeline activity...
