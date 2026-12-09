@@ -312,9 +312,13 @@ class Orchestrator:
 
         handover_out = None
         unlocked_contacts = None
+        claim_token = None
 
         if grade.passed:
             handover_out = handover_agent.create_handover(db, match, lost_item, found_item)
+            from app.routers.helpers import compute_claim_token
+
+            claim_token = compute_claim_token(match.id, handover_out.pickup_code)
             unlocked_contacts = {
                 "owner_name": lost_item.reporter_name,
                 "owner_contact": lost_item.reporter_contact or "owner@campus.edu",
@@ -395,6 +399,7 @@ class Orchestrator:
             summary=grade.summary,
             handover=handover_out,
             unlocked_contacts=unlocked_contacts,
+            claim_token=claim_token,
         )
 
     async def process_handover_completion(self, db: Session, match: MatchCandidate) -> dict[str, Any]:

@@ -68,9 +68,14 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answers }),
     }),
-  getHandover: (matchId: number) =>
-    req<{ handover: HandoverOutput; unlocked_contacts: Record<string, string>; handed_over_at?: string | null }>(
-      `/api/matches/${matchId}/handover`
+  getHandover: (matchId: number, claimToken?: string | null) =>
+    req<{
+      handover: HandoverOutput
+      unlocked_contacts: Record<string, string>
+      handed_over_at?: string | null
+      authorized?: boolean
+    }>(
+      `/api/matches/${matchId}/handover${claimToken ? `?token=${encodeURIComponent(claimToken)}` : ''}`
     ),
   confirmHandover: (matchId: number) =>
     req<{ match_id: number; pickup_code: string; status: string; handed_over_at: string; safe_meeting_point: string }>(

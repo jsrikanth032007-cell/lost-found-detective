@@ -203,6 +203,7 @@ class VerifyAnswersOut(BaseModel):
     summary: str
     handover: HandoverOutput | None = None
     unlocked_contacts: dict[str, str] | None = None
+    claim_token: str | None = None
 
 
 class HandoverConfirmOut(BaseModel):

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+import hmac
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.agents.notifier import mask_contact
 from app.agents.orchestrator import orchestrator
 from app.agents.verifier import verifier_agent
 from app.config import settings
 from app.database import get_db
 from app.models import HandoverRecord, ItemReport, MatchCandidate, VerificationSession
-from app.routers.helpers import match_to_public
+from app.routers.helpers import compute_claim_token, match_to_public
 from app.schemas import (
     HandoverConfirmOut,
     HandoverOutput,
@@ -94,7 +96,11 @@ async def submit_verification_answers(
 
 
 @router.get("/{match_id}/handover")
-def get_handover(match_id: int, db: Session = Depends(get_db)):
+def get_handover(
+    match_id: int,
+    token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
     match = db.get(MatchCandidate, match_id)
     if not match:
         raise HTTPException(status_code=404, detail="Match not found")
@@ -105,21 +111,44 @@ def get_handover(match_id: int, db: Session = Depends(get_db)):
     lost_item = db.get(ItemReport, match.lost_item_id)
     found_item = db.get(ItemReport, match.found_item_id)
 
+    expected_token = compute_claim_token(match.id, record.pickup_code)
+    authorized = bool(token and hmac.compare_digest(token, expected_token))
+
+    if authorized:
+        return {
+            "handover": HandoverOutput(
+                match_id=match.id,
+                pickup_code=record.pickup_code,
+                qr_svg=record.qr_svg,
+                safe_meeting_point=record.safe_meeting_point,
+                status=record.status,
+            ),
+            "unlocked_contacts": {
+                "owner_name": lost_item.reporter_name if lost_item else "Owner",
+                "owner_contact": record.owner_contact_unlocked,
+                "finder_name": found_item.reporter_name if found_item else "Finder",
+                "finder_contact": record.finder_contact_unlocked,
+            },
+            "handed_over_at": record.handed_over_at,
+            "authorized": True,
+        }
+
     return {
         "handover": HandoverOutput(
             match_id=match.id,
-            pickup_code=record.pickup_code,
-            qr_svg=record.qr_svg,
+            pickup_code=f"{record.pickup_code[:4]}****",
+            qr_svg=record.qr_svg if record.status == "Handed over" else "",
             safe_meeting_point=record.safe_meeting_point,
             status=record.status,
         ),
         "unlocked_contacts": {
-            "owner_name": lost_item.reporter_name if lost_item else "Owner",
-            "owner_contact": record.owner_contact_unlocked,
-            "finder_name": found_item.reporter_name if found_item else "Finder",
-            "finder_contact": record.finder_contact_unlocked,
+            "owner_name": "Verified Owner (Protected)",
+            "owner_contact": mask_contact(record.owner_contact_unlocked),
+            "finder_name": "Campus Finder (Protected)",
+            "finder_contact": mask_contact(record.finder_contact_unlocked),
         },
         "handed_over_at": record.handed_over_at,
+        "authorized": False,
     }
 
 

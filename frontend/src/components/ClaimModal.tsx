@@ -30,7 +30,8 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
       setError(null)
       try {
         if (match.status === 'Verified' || match.status === 'Handed over') {
-          const ho = await api.getHandover(match.id)
+          const savedToken = window.sessionStorage.getItem(`lfd_claim_token_${match.id}`)
+          const ho = await api.getHandover(match.id, savedToken)
           if (!active) return
           setHandover(ho.handover)
           setContacts(ho.unlocked_contacts)
@@ -68,6 +69,9 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
       setGradeResult(res)
       setAttemptsUsed(res.attempts_used)
       if (res.passed && res.handover) {
+        if (res.claim_token) {
+          window.sessionStorage.setItem(`lfd_claim_token_${match.id}`, res.claim_token)
+        }
         setHandover(res.handover)
         setContacts(res.unlocked_contacts || null)
         setStatus('Verified')
@@ -133,10 +137,18 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ match, onClose, onUpdate
         ) : handover ? (
           <div className="space-y-4">
             <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 flex flex-col sm:flex-row items-center gap-4">
-              <div
-                className="p-2 bg-white rounded-xl border border-stone-200 shrink-0"
-                dangerouslySetInnerHTML={{ __html: handover.qr_svg }}
-              />
+              {handover.qr_svg ? (
+                <img
+                  data-testid="qr-pickup-image"
+                  src={`data:image/svg+xml;utf8,${encodeURIComponent(handover.qr_svg)}`}
+                  alt="QR Pickup Pass"
+                  className="w-44 h-44 p-2 bg-white rounded-xl border border-stone-200 shrink-0"
+                />
+              ) : (
+                <div className="w-44 h-44 p-3 bg-white dark:bg-slate-800 rounded-xl border border-stone-200 dark:border-slate-700 shrink-0 flex items-center justify-center text-center font-mono text-[11px] text-stone-500 dark:text-slate-400">
+                  QR Pass Protected (Claimant Token Required)
+                </div>
+              )}
               <div className="space-y-2 text-center sm:text-left">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-700 text-white text-xs font-mono font-bold">
                   <QrCode className="w-3.5 h-3.5" />

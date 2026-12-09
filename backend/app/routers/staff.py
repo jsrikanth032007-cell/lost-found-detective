@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import hmac
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app.agents.handover import handover_agent
@@ -25,6 +26,12 @@ from app.schemas import ForceMatchRequest, StaffOverrideRequest, StaffStatsOut
 
 
 router = APIRouter(prefix="/api", tags=["staff"])
+
+
+def verify_staff_access(x_staff_key: Optional[str] = Header(default=None)) -> None:
+    if settings.staff_api_key:
+        if not x_staff_key or not hmac.compare_digest(x_staff_key, settings.staff_api_key):
+            raise HTTPException(status_code=403, detail="Invalid or missing staff API key")
 
 
 @router.get("/staff/stats", response_model=StaffStatsOut)
@@ -73,7 +80,7 @@ def get_duplicates(db: Session = Depends(get_db)):
     return results
 
 
-@router.post("/staff/override")
+@router.post("/staff/override", dependencies=[Depends(verify_staff_access)])
 def staff_override(body: StaffOverrideRequest, db: Session = Depends(get_db)):
     match = db.get(MatchCandidate, body.match_id)
     if not match:
@@ -135,7 +142,7 @@ def staff_override(body: StaffOverrideRequest, db: Session = Depends(get_db)):
     raise HTTPException(status_code=400, detail="Unsupported override action")
 
 
-@router.post("/staff/force-match")
+@router.post("/staff/force-match", dependencies=[Depends(verify_staff_access)])
 def staff_force_match(body: ForceMatchRequest, db: Session = Depends(get_db)):
     lost_item = db.get(ItemReport, body.lost_item_id)
     found_item = db.get(ItemReport, body.found_item_id)

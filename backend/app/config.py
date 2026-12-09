@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     max_verification_attempts: int = 3
     smtp_mock_from: str = "detective@campus-lostfound.edu"
     telegram_mock_bot: str = "@CampusDetectiveBot"
+    claim_hmac_secret: str = "lost-found-detective-campus-hmac-key"
+    staff_api_key: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), str(BACKEND_DIR / ".env")),

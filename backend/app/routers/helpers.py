@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+
 from sqlalchemy.orm import Session
 
 from app.campus_graph import CAMPUS_ZONES
+from app.config import settings
 from app.models import HandoverRecord, ItemReport, MatchCandidate, VerificationSession
 from app.schemas import (
     ItemPublicOut,
@@ -10,6 +14,11 @@ from app.schemas import (
     SignalBreakdown,
     SignalExplanations,
 )
+
+
+def compute_claim_token(match_id: int, pickup_code: str) -> str:
+    msg = f"{match_id}:{pickup_code}".encode("utf-8")
+    return hmac.new(settings.claim_hmac_secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:32]
 
 
 def item_to_public(item: ItemReport) -> ItemPublicOut:
@@ -55,7 +64,11 @@ def match_to_public(db: Session, match: MatchCandidate) -> MatchPublicOut:
         verification_status=v_session.status if v_session else None,
         attempts_used=v_session.attempts_used if v_session else 0,
         max_attempts=v_session.max_attempts if v_session else 3,
-        pickup_code=handover.pickup_code if handover else None,
+        pickup_code=(
+            f"{handover.pickup_code[:4]}****"
+            if handover and match.status == "Verified"
+            else (handover.pickup_code if handover else None)
+        ),
         safe_meeting_point=handover.safe_meeting_point if handover else None,
         created_at=match.created_at,
     )

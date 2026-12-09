@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.agents.orchestrator import orchestrator
-from app.campus_graph import export_campus_graph
+from app.campus_graph import CAMPUS_ZONES, export_campus_graph
 from app.config import IS_VERCEL, settings
 from app.database import get_db
 from app.models import ItemReport
@@ -67,6 +69,11 @@ def get_item(item_id: int, db: Session = Depends(get_db)):
     return item_to_public(item)
 
 
+ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_IMAGE_MIMES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+
+
 @router.post("/items")
 async def create_item_report(
     kind: str = Form(...),
@@ -83,19 +90,39 @@ async def create_item_report(
 ):
     if kind not in {"lost", "found"}:
         raise HTTPException(status_code=400, detail="kind must be 'lost' or 'found'")
+    if campus_zone.strip() not in CAMPUS_ZONES:
+        raise HTTPException(status_code=400, detail="Invalid campus_zone")
+    if len(title.strip()) < 2 or len(title) > 200:
+        raise HTTPException(status_code=400, detail="Title must be between 2 and 200 characters")
+    if len(description.strip()) < 5 or len(description) > 2500:
+        raise HTTPException(status_code=400, detail="Description must be between 5 and 2500 characters")
 
     image_bytes: bytes | None = None
     image_mime: str | None = None
     image_url: str | None = None
 
     if photo and photo.filename:
+        ext = Path(photo.filename).suffix.lower()
+        content_type = (photo.content_type or "").lower()
+        if ext not in ALLOWED_IMAGE_EXTS or (content_type and content_type not in ALLOWED_IMAGE_MIMES):
+            raise HTTPException(
+                status_code=400,
+                detail="Only JPG, PNG, or WEBP image uploads are allowed.",
+            )
         image_bytes = await photo.read()
-        image_mime = photo.content_type or "image/jpeg"
+        if len(image_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded image exceeds 5 MB limit.")
+        try:
+            with Image.open(BytesIO(image_bytes)) as img:
+                img.verify()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid or corrupted image file.")
+
+        image_mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
         if IS_VERCEL and len(image_bytes) <= 450_000:
             b64 = base64.b64encode(image_bytes).decode("ascii")
             image_url = f"data:{image_mime};base64,{b64}"
         else:
-            ext = Path(photo.filename).suffix or ".jpg"
             filename = f"{kind}_{secrets.token_hex(6)}{ext}"
             dest = Path(settings.upload_dir) / filename
             dest.write_bytes(image_bytes)

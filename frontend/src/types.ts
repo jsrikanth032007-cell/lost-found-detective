@@ -101,6 +101,7 @@ export interface VerifyAnswersResult {
   summary: string
   handover?: HandoverOutput | null
   unlocked_contacts?: Record<string, string> | null
+  claim_token?: string | null
 }
 
 export interface AgentTraceEvent {
